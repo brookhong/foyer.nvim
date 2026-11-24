@@ -3,12 +3,10 @@
 Work with terminal coding agents from Neovim: one per project, prompts written
 in a real buffer, your code sent along, their progress one key away.
 
-Agent CLIs are where a lot of the thinking happens now, and they live in
-terminals your editor knows nothing about. Their input boxes have no `dw`, no
-undo, and turn a multi-line paste into a gamble; finding the right agent for
-this repo, and later checking on it, means hunting through buffers. foyer puts a
-normal, modifiable buffer in front of each agent and keeps track of the agents
-themselves. Bring your own CLI: Claude Code, opencode, pi, any of them.
+Agent CLIs live in terminals your editor knows nothing about, behind input
+boxes with no `dw` and no undo. foyer puts a real buffer in front of each agent
+and keeps track of the agents themselves. Bring your own CLI: Claude Code,
+opencode, pi, any of them.
 
 A foyer is the room you pass through on the way in. Nothing reaches the agent
 until you are done with it here.
@@ -32,19 +30,16 @@ until you are done with it here.
   payload, inserted by the agent rather than sent line by line.
 - **Your code in the prompt** — start from a visual selection, in a file or in
   a terminal's output, and it goes along, labelled with where it came from;
-  type `@` to mention an open file at a line. It is all in the text the agent
-  reads, so any agent understands it with no setup.
+  type `@` to mention a file, and `<C-l>` to add the line, then the lines
+  themselves. It is all in the text the agent reads, so any agent understands
+  it with no setup.
+- **Edits that come back** — from a scratch buffer or a file with unsaved
+  changes, the agent edits a copy, and its edit comes back into your buffer,
+  one undo away and still unsaved.
 - **Prompts worth keeping** — a history per agent, kept across sessions:
   `<Up>` walks it, filtered by what you have typed; `<C-f>` lists your most
   used, after prompts of your own pinned on top, and `/` searches them by
   words.
-
-**Send safely**
-
-- **Waits until the agent is ready** — a prompt sent while it starts is held
-  until it can take one, and its Enter waits until the agent shows the text,
-  so a question the agent opened on, such as whether to trust the folder, is
-  left for you to answer.
 
 **Watch it work**
 
@@ -58,17 +53,16 @@ until you are done with it here.
 - **Quitting doesn't end it** — `:qa` is refused while an agent is busy,
   naming it; `:qa!` quits anyway.
 - **Your keys stay yours** — a terminal foyer shows is in Normal mode, so a
-  stray key doesn't reach the agent, and while you do type into it its window
-  is tinted; send there with `<CR>`, and you are back in Normal mode once the
-  agent says it's working.
+  stray key doesn't reach the agent.
 
 **Move around**
 
 - `<C-o>` goes between an agent's prompt and its terminal, a half-written
-  draft kept for each; `O` in a terminal opens its prompt above it instead,
-  the answer still in view; `<C-t>` hops to the terminal you used before;
-  `jump()` puts a one-key label on your windows, the buffers you used last
-  and recent files, foyer's agents marked among them.
+  draft kept for each.
+- `O` in a terminal opens its prompt above it, the answer still in view.
+- `<C-t>` hops to the terminal you used before.
+- `jump()` puts a one-key label on your windows, the buffers you used last and
+  recent files, foyer's agents marked among them.
 
 **And also**
 
@@ -76,9 +70,9 @@ until you are done with it here.
   history and pinned commands of its own.
 - **`edit_selection()`** — rework any visual selection in a floating scratch
   buffer and write it back.
-- **Every key configurable** — each key foyer maps in its prompts and
-  terminals is set by action, and nothing is mapped globally or in terminal
-  mode.
+- **Keys you can change** — the keys foyer maps in its prompts and terminals
+  are set by action, `@` mentions aside, and nothing is mapped globally or in
+  terminal mode.
 
 ## Requirements
 
@@ -154,15 +148,8 @@ vim.keymap.set('n', '<leader>z', foyer.toggle_full_size, { desc = 'Toggle full-s
 vim.keymap.set('n', '<leader>b', foyer.jump, { desc = 'Jump anywhere' })
 ```
 
-## In use
-
-Press `<leader>a`, then the terminal's key: a prompt opens in a split beside
-your code, or a float for a terminal set up with one. Write in it as in any
-buffer and press `<CR>` to send; the terminal takes the window, and `<C-o>`
-goes back and forth between the two. `<Up>` recalls what you sent before,
-`<C-f>` picks from your most used prompts, and `@` in insert mode mentions a
-file. Start from a visual selection and it goes along, labelled with its file
-and lines.
+Then press `<leader>a` and an agent's letter, write, and send with `<C-s>`,
+or `<CR>` in Normal mode.
 
 ## Documentation
 

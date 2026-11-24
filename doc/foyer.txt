@@ -24,12 +24,6 @@ press <CR>, and the agent gets it as one prompt; the same key later shows how
 it is getting on. Any other terminal program, a shell or gdb, takes a prompt
 the same way.
 
-A foyer is the room you pass through on the way in. Nothing reaches the
-terminal until you are done with it here.
-
-It also keeps a persistent prompt history per terminal, and can edit a visual
-selection in a scratch window.
-
 The plugin defines no global mappings. See |foyer-api| and wire up the
 functions you want, for instance: >lua
     local foyer = require('foyer')
@@ -113,16 +107,14 @@ mention ~
     Defaults to `true`.
 
 notify_status ~
-    Whether foyer tells you, with |vim.notify()|, that a terminal's program
-    is done, waiting for you, or failed, unless that terminal is in view.
-    Only a program that reports its state, such as pi, says so; see
-    |FoyerStatus|. Defaults to `true`.
+    Whether foyer tells you, with |vim.notify()|, that a program reporting
+    its state (|FoyerStatus|) is done, waiting for you, or failed, unless its
+    terminal is in view. Defaults to `true`.
 
 normal_on_submit ~
     Whether a prompt typed straight into a terminal and sent with <CR> takes
     you back to Normal mode, on the last line, once its program reports it
-    is working on it. Only a program that reports its state, such as pi,
-    says so; see |FoyerStatus|. Defaults to `true`.
+    is working on it, see |FoyerStatus|. Defaults to `true`.
 
 quit_guard ~
     Whether quitting Neovim is refused while a terminal of foyer's is busy:
@@ -244,19 +236,16 @@ as given.
 
 Foyer reuses the split or float it already has open rather than opening
 another. Launching a different terminal hands it to that terminal's prompt;
-each terminal's draft is kept and comes back with it. A terminal's window
-in another tab page moves to this one, draft and all. A terminal still
+each terminal's draft is kept and comes back with it. A terminal still
 producing output is shown instead of a prompt, see |foyer.is_idle()|, and a
 selection is then dropped, with a notice.
 
                                                                *foyer-sending*
-A send to a terminal still starting waits until it is ready, with a notice;
-its prompt opens at once, so the writing does not wait. A terminal's first
-prompt gets its Enter only once its text shows on screen. A program that
-starts on a question of its own -- trust this folder, a login -- is never
-answered for you: foyer says so, and sends no Enter, nor anything queued
-after it. Answer the question in the terminal; the prompt is in history, one
-<Up> away.
+A send to a terminal still starting waits until it is ready, with a notice.
+A program that starts on a question of its own, such as trust this folder or
+a login, is never answered for you: foyer says so, and sends no Enter, nor
+anything queued after it. Answer the question in the terminal; the prompt is
+in history, one <Up> away.
 
 ==============================================================================
 4. API                                                             *foyer-api*
@@ -294,49 +283,41 @@ edit_selection()
 toggle_full_size()
     Toggle the current window between full screen and the size it had: a
     float in height, a split both ways. Toggling back puts every split in the
-    tab page back as it was. A neighbouring split keeps its minimum size, so
-    a split may stop a little short. No key is mapped to it: >lua
-        vim.keymap.set('n', '<leader>z', require('foyer').toggle_full_size)
-<
+    tab page back as it was.
+
                                                                 *foyer.jump()*
 jump()
     Jump to a tab, window, buffer or recent file by typing the hint label
-    drawn over it. Tab pages are laid out with their windows as on screen,
-    then the buffers no window shows, by when they were last used, then
-    recent files, each name shortened to what tells it apart, up to
-    `jump.max_entries`: the title says how many buffers were left out, and
-    the fallback reaches them. A label goes to a window, or opens a buffer or
-    file in this one; with Shift, a window's buffer comes into this window,
-    and a buffer or file opens in a new tab.
-    <BS> starts the label again, <Esc> cancels, and any other key hands over
-    to `jump.fallback`. Windows squeezed flat are left out, and so are
-    foyer's own terminals from the buffers. >lua
-        vim.keymap.set('n', '<leader>b', require('foyer').jump)
-<
+    drawn over it. Tab pages come first, their windows laid out as on
+    screen, then the buffers no window shows, last used first, then recent
+    files, up to `jump.max_entries`; the title says how many buffers were
+    left out. foyer's own terminals are not among the buffers.
+
+    A label goes to a window, or opens a buffer or file in this one; with
+    Shift, a window's buffer comes into this window, and a buffer or file
+    opens in a new tab. <BS> starts the label again, <Esc> cancels, and any
+    other key hands over to `jump.fallback`.
+
                                                          *foyer.next_window()*
 next_window()
     Move to the next window worth looking at, in CTRL-W w order, skipping
     floats and windows squeezed flat by a full-screen neighbour. With none
-    left, switch to the alternate buffer instead, like CTRL-^. A maximised
-    diff pane gives its pair back its size and steps into it.
+    left, switch to the alternate buffer instead, like CTRL-^.
 
                                                             *foyer.tab_mark()*
 tab_mark({tabnr})
     The mark of tab page {tabnr}: `✓` when an agent there is done, `?` when
     one waits for you, `✗` when one failed, the most urgent first, or `''`.
-    An agent's tab page is the one showing it or its prompt, else the one it
-    was last used in. A tab page is marked only while you are in another, and
-    entering it clears the mark; so does going to the agent from anywhere,
-    or its working again. For a tab line of your own, put it in each tab
-    page's label, or read the state from `vim.t.foyer_status`; or let foyer
-    draw one, see `tabline`.
+    A tab page is marked only while you are in another, and entering it
+    clears the mark. For a tab line of your own, put it in each tab page's
+    label, or read the state from `vim.t.foyer_status`; or let foyer draw
+    one, see `tabline`.
 
                                                              *foyer.is_idle()*
 is_idle({buf}, {threshold_ms})
     Return true when {buf} has produced no output for {threshold_ms}
     milliseconds (default 1000). A program that reports its state is busy
-    while working or waiting for you, and idle once done. A busy terminal is
-    shown instead of a new prompt.
+    while working or waiting for you, and idle once done.
 
                                                                  *FoyerStatus*
 A program that reports its state with the Program Status Protocol (OSC 7501),
@@ -386,14 +367,13 @@ send, the terminal takes the window and its prompt is empty.
                                                                *foyer-history*
 History is kept per terminal, in `stdpath('cache')/foyer.json`, across
 restarts. Typing first filters it to the entries containing what you typed,
-highlighted with |hl-FoyerMatch|. In Insert mode <C-p> and <C-n> are
-completion's, and <Up>/<Down> move the cursor in a draft of many lines until
-it is on its first or last line.
+highlighted with |hl-FoyerMatch|. In Insert mode <Up>/<Down> move the cursor
+in a draft of many lines until it is on its first or last line.
 
 <C-f> lists history by how often and how recently each prompt was sent, in a
 popup at the cursor, each behind a hint label made of `jump.characters`. A
 label puts its prompt in at the cursor; with Shift it replaces the draft.
-Nothing is sent until you send it. The list is not filtered by the draft.
+The list is not filtered by the draft.
 
 Prompts of your own, from `prompts`, come first, in the order given, each
 always behind the same label, and marked `★`.
@@ -435,7 +415,7 @@ It holds only the prompt, and closes with the terminal's window. Sending
 closes it; <C-o> goes between it and the terminal below.
 
 Yanking in a terminal strips the trailing whitespace a terminal pads lines
-with. A terminal foyer has shown or sent to keeps its newest output in view.
+with.
 
 ==============================================================================
 6. HIGHLIGHTS                                               *foyer-highlights*
