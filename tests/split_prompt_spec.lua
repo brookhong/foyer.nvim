@@ -41,9 +41,44 @@ H.test('O in a terminal opens its prompt in a split above, the terminal kept bel
     H.eq(term, vim.api.nvim_win_get_buf(below), 'the terminal still in view')
     local row = vim.api.nvim_win_get_position(s.win)[1]
     H.ok(row < vim.api.nvim_win_get_position(below)[1], 'above it')
-    local top, bottom = vim.api.nvim_win_get_height(s.win), vim.api.nvim_win_get_height(below)
-    H.ok(math.abs(top - bottom) <= 1, ('half each: %d and %d'):format(top, bottom))
+    H.eq(2, vim.api.nvim_win_get_height(s.win), 'a fresh one as small as can be: a line and the winbar')
     H.ok(s.title:find('Ctrl-s to send command', 1, true), 'the prompt\'s frame: ' .. s.title)
+end)
+
+-- A real main loop, for the TextChangedI that typing fires.
+H.test('the split grows as the text does, never shrinks, and stops at half', function()
+    local child = H.child([[
+        local foyer = require('foyer')
+        foyer.setup({ commands = { q = { 'sh', '-c "echo up; cat >/dev/null"' } } })
+        foyer.is_idle = function() return true end
+        vim.o.lines, vim.o.columns = 40, 60
+        vim.cmd('edit README.md')
+        foyer.prompt({ key = 'q' })
+    ]])
+    vim.wait(500)
+    child.lua([[
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'one', 'two', 'three' })
+        vim.cmd('stopinsert')
+    ]])
+    child.type('<C-o>', 300)
+    child.lua('_G.below = vim.api.nvim_get_current_win(); _G.total = vim.api.nvim_win_get_height(0)')
+    child.type('O', 300)
+    local function height() return child.lua('return vim.api.nvim_win_get_height(0)') end
+    H.eq(4, height(), 'the draft\'s three lines and the winbar')
+    child.type('<CR>four', 200)
+    H.eq(5, height(), 'one more as a line is added')
+    child.type(' ' .. string.rep('x', 70), 200)
+    local rows = child.lua('return vim.api.nvim_win_text_height(0, {}).all')
+    H.ok(rows > 4, 'the long line wraps: ' .. rows .. ' rows')
+    H.eq(rows + 1, height(), 'and as a long one wraps')
+    child.type('<Esc>ddddi', 200)
+    H.eq(rows + 1, height(), 'not smaller for lines deleted')
+    child.type(string.rep('<CR>more', 30), 400)
+    local total = child.lua('return _G.total')
+    H.eq(math.floor(total / 2), height(), 'at most half of what the two windows had')
+    H.ok(child.lua('return vim.api.nvim_win_get_height(_G.below)') >= total - math.floor(total / 2) - 1,
+        'the terminal keeps the rest')
+    child.stop()
 end)
 
 -- A real main loop: feedkeys() here ends the Insert mode a key starts.
@@ -331,5 +366,58 @@ H.test('forced to show a file, the split is the user\'s window', function()
     H.ok(vim.api.nvim_win_is_valid(below), 'the terminal\'s too')
     H.ok(not require('foyer.window').is_foyer_window(above), 'no longer foyer\'s')
 end)
+
+-- The same, from o: below the terminal rather than above it. Every rule the
+-- split keeps -- send, <C-o>, closing, one per terminal window -- is the
+-- same, so a few of the tests above are run again from o.
+for _, case in ipairs({ { key = 'o', side = 'below' } }) do
+    H.test(case.key .. ' opens the prompt in a split ' .. case.side .. ' the terminal', function()
+        local term, tw = terminal()
+        H.feed(case.key)
+        local s = H.state()
+        H.ok(s.prompt and s.win ~= tw, 'a prompt in a window of its own')
+        H.eq(term, vim.api.nvim_win_get_buf(tw), 'the terminal still in view')
+        H.ok(vim.api.nvim_win_get_position(s.win)[1] > vim.api.nvim_win_get_position(tw)[1], 'below it')
+        H.eq(2, vim.api.nvim_win_get_height(s.win), 'as small as can be')
+    end)
+
+    H.test(case.key .. ': <C-o> goes between the two, a send closes it, back in the terminal', function()
+        local term, tw = terminal()
+        H.feed(case.key)
+        local pane = H.state().win
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'a draft' })
+        vim.cmd('stopinsert')
+        H.feed('<C-o>')
+        H.eq(tw, H.state().win, 'to the terminal')
+        H.feed('<C-o>')
+        H.eq(pane, H.state().win, 'and back')
+        H.send('from below')
+        H.eq('from below\r', H.last_text(), 'sent')
+        H.eq(tw, H.state().win, 'in the terminal\'s window')
+        H.ok(not vim.api.nvim_win_is_valid(pane), 'the split gone')
+    end)
+
+    H.test('with a split open on one side, either key goes to it', function()
+        local _, tw = terminal()
+        H.feed('O')
+        local pane, wins = H.state().win, H.state().wins
+        vim.cmd('stopinsert')
+        vim.api.nvim_set_current_win(tw)
+        H.feed(case.key)
+        H.eq(pane, H.state().win, 'the one open')
+        H.eq(wins, H.state().wins, 'no other')
+    end)
+
+    H.test(case.key .. ': the split goes with the terminal\'s window', function()
+        local _, tw = terminal()
+        H.feed(case.key)
+        local pane = H.state().win
+        vim.cmd('stopinsert')
+        vim.api.nvim_set_current_win(tw)
+        vim.cmd('edit LICENSE')
+        H.wait(50)
+        H.ok(not vim.api.nvim_win_is_valid(pane), 'gone')
+    end)
+end
 
 H.finish()

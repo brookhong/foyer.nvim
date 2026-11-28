@@ -54,7 +54,7 @@ H.test('the defaults are mapped', with({}, function()
         H.ok(not mapped(buf, 'i', lhs), 'Insert-mode ' .. lhs .. ' left to completion')
     end
     local term = terminal()
-    for _, lhs in ipairs({ '<C-t>', '<C-o>', 'O', '<CR>', '<C-c>', '<Esc>', '<C-r>' }) do
+    for _, lhs in ipairs({ '<C-t>', '<C-o>', 'O', 'o', '<CR>', '<C-c>', '<Esc>', '<C-r>' }) do
         H.ok(mapped(term, 'n', lhs), 'terminal n ' .. lhs)
     end
 end))
@@ -99,12 +99,13 @@ H.test('a table by mode names the modes itself', with({
 end))
 
 H.test('false maps nothing', with({
-    terminal = { cd_root = false, alternate = false, split_prompt = false },
+    terminal = { cd_root = false, alternate = false, split_above = false, split_below = false },
 }, function()
     local term = terminal()
     H.ok(not mapped(term, 'n', '<C-r>'), 'no <C-r>')
     H.ok(not mapped(term, 'n', '<C-t>'), 'no <C-t>')
     H.ok(not mapped(term, 'n', 'O'), 'no O')
+    H.ok(not mapped(term, 'n', 'o'), 'no o')
 end))
 
 -- What setup() says about {keys}, if anything.

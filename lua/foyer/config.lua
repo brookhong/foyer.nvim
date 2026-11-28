@@ -24,7 +24,8 @@ local default_keys = {
     terminal = {
         alternate = { n = '<C-t>' },
         prompt = { n = '<C-o>' },
-        split_prompt = { n = 'O' },
+        split_above = { n = 'O' },
+        split_below = { n = 'o' },
         close = { n = { '<CR>', '<C-c>', '<Esc>' } },
         cd_root = { n = '<C-r>' },
     },
