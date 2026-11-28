@@ -163,6 +163,5 @@ function M.refresh(text)
 end
 
 M.extension = extension
-M.stop = stop
 
 return M

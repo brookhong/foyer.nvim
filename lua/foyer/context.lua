@@ -277,12 +277,10 @@ local function capture(opts)
     end
 end
 
-M.launch_info = launch_info
 M.relative_to = relative_to
 M.file_info = file_info
 M.strip_selections = strip_selections
 M.buffer_selection = buffer_selection
-M.selection_ref = selection_ref
 M.selection_block = selection_block
 M.selection_appendix = selection_appendix
 M.drop_own_selection = drop_own_selection

@@ -46,9 +46,9 @@ end
 -- offered line, so a range picked out earlier comes back whole; else that line.
 local function offered_range(buf, line)
     local first = vim.api.nvim_buf_get_mark(buf, '<')[1]
-    local last = vim.api.nvim_buf_get_mark(buf, '>')[1]
-    last = math.min(last, vim.api.nvim_buf_line_count(buf))
-    if first > 0 and first <= line and line <= last then return first, last end
+    local final = vim.api.nvim_buf_get_mark(buf, '>')[1]
+    final = math.min(final, vim.api.nvim_buf_line_count(buf))
+    if first > 0 and first <= line and line <= final then return first, final end
     return line, line
 end
 

@@ -314,7 +314,7 @@ local layout = function(lines, max_width)
 end
 
 local function has_value(tab, val)
-    for index, value in ipairs(tab) do
+    for _, value in ipairs(tab) do
         if value == val then
             return true
         end
@@ -471,10 +471,6 @@ local function collectLeafBufs(node, out)
         end
     end
     return out
-end
-
-local function isFloat(win)
-    return api.nvim_win_get_config(win).relative ~= ""
 end
 
 -- A block is a list of lines, each line { text = string, wins = {winid...},
