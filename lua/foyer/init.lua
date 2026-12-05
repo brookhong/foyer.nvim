@@ -1629,7 +1629,17 @@ function M.send(term_key, opts)
                 attach_history(bufnr, target_buf)
                 attach_mention(bufnr)
                 if opts.pane then insert_at_end(bufnr, win_id) end
-                if opts.show_terminal then
+                -- Mid-output, the terminal is what there is to see, as for a
+                -- fresh prompt below -- but for a prompt split beside it, opened
+                -- now or open already: the terminal is in view.
+                local busy = not opts.pane and not vim.w[win_id].foyer_pane_of and not opts.show_terminal
+                    and not M.is_idle(target_buf, 2000)
+                if busy and opts.selection then
+                    vim.notify('Terminal busy, ' .. opts.selection .. ' not sent', vim.log.levels.WARN)
+                    vim.b[bufnr].foyer_selection = nil
+                    vim.b[bufnr].foyer_title = bare_title
+                end
+                if opts.show_terminal or busy then
                     -- The prompt is ready behind it; the terminal is what was
                     -- asked for.
                     vim.api.nvim_set_current_buf(target_buf)

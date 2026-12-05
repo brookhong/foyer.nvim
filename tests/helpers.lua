@@ -118,6 +118,13 @@ function H.reset(buf)
     end
     vim.cmd('silent! split | silent! only')
     if buf then vim.api.nvim_set_current_buf(buf) end
+    -- And no prompt left from before: one whose window closed comes back on
+    -- the next launch of its terminal, with the draft another spec left.
+    for _, b in ipairs(vim.api.nvim_list_bufs()) do
+        if vim.b[b].foyer_prompt and #vim.fn.win_findbuf(b) == 0 then
+            vim.api.nvim_buf_delete(b, { force = true })
+        end
+    end
     H.sent_clear()
 end
 

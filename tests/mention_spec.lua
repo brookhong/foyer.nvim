@@ -22,6 +22,13 @@ local child = H.child([[
         end
         vim.cmd('stopinsert | silent! only')
         vim.api.nvim_set_current_buf(_G.readme)
+        -- And no prompt left from before, which its terminal's next launch
+        -- would bring back, draft and all.
+        for _, b in ipairs(vim.api.nvim_list_bufs()) do
+            if vim.b[b].foyer_prompt and #vim.fn.win_findbuf(b) == 0 then
+                vim.api.nvim_buf_delete(b, { force = true })
+            end
+        end
         vim.api.nvim_win_set_cursor(0, { 5, 0 })
         foyer.prompt({ key = key or 'q' })
     end

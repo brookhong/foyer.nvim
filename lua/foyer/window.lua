@@ -222,14 +222,41 @@ local function adopt_parked(win, carried)
 end
 
 -- The window has gone, and with it the place its parked prompts come back to.
--- Wipe the ones no other window shows.
+-- They are kept, for left_behind() to find.
 local function drop_parked(win_id)
-    for _, prompt in pairs(parked[win_id] or {}) do
-        if vim.api.nvim_buf_is_valid(prompt) and #vim.fn.win_findbuf(prompt) == 0 then
-            vim.api.nvim_buf_delete(prompt, { force = true })
+    parked[win_id] = nil
+end
+
+-- A prompt for {term} nothing leads back to any more: its window closed, by
+-- the user or with the windows around it, and no window shows it, parks it or
+-- goes back to it with <C-o>. The one with a draft in it, the newest first; the
+-- others for {term} are wiped, so they do not pile up. Nil if there is none.
+local function left_behind(term)
+    if not term then return nil end
+    local held = {}
+    for _, by_term in pairs(parked) do
+        for _, prompt in pairs(by_term) do held[prompt] = true end
+    end
+    for _, win in ipairs(vim.api.nvim_list_wins()) do
+        local prompt = vim.w[win].foyer_prompt
+        if prompt then held[prompt] = true end
+    end
+    local found = {}
+    for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+        if vim.api.nvim_buf_is_loaded(buf) and vim.b[buf].foyer_prompt and vim.b[buf].foyer_term == term
+            and not held[buf] and #vim.fn.win_findbuf(buf) == 0 then
+            table.insert(found, buf)
         end
     end
-    parked[win_id] = nil
+    local function draft(buf)
+        return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), '\n'):find('%S') ~= nil
+    end
+    table.sort(found, function(a, b)
+        if draft(a) ~= draft(b) then return draft(a) end
+        return a > b
+    end)
+    for i = 2, #found do vim.api.nvim_buf_delete(found[i], { force = true }) end
+    return found[1]
 end
 
 -- A scratch buffer that inherits the source buffer's indent settings, so text
@@ -276,6 +303,7 @@ local function create_window(type, title, on_ready, opts)
             and #vim.fn.win_findbuf(draft) == 0) then
             draft = nil
         end
+        draft = draft or left_behind(term)
         local bufnr = draft or new_cmd_buf()
         -- As small as its text, and the winbar; it grows as the text does,
         -- up to half of what the two windows share, see fit() below.
@@ -431,6 +459,7 @@ local function create_window(type, title, on_ready, opts)
         return
     end
 
+    moved = moved or left_behind(term)
     local bufnr = moved or new_cmd_buf()
     local win_id
 
@@ -514,6 +543,43 @@ local function tracked_kind(win_id)
         if win == win_id then return kind end
     end
 end
+
+-- A tab page left with nothing of the user's in it -- only foyer's prompts and
+-- terminals, once the window they were opened beside has closed -- is put
+-- away with them. Not the last tab page: that would end the session. A
+-- window of the user's showing a terminal of foyer's is theirs, and so is
+-- one a prompt only borrowed, and one of foyer's they have put a file in.
+local function tidy(tab)
+    if not vim.api.nvim_tabpage_is_valid(tab) or #vim.api.nvim_list_tabpages() < 2 then return end
+    local ours, floats = {}, {}
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
+        local shown = vim.api.nvim_win_get_buf(win)
+        local own = vim.w[win].foyer_own == true
+            and (vim.b[shown].foyer_prompt == true or vim.b[shown].foyer_terminal == true)
+        if vim.api.nvim_win_get_config(win).relative ~= '' then
+            table.insert(floats, win)
+        elseif own then
+            table.insert(ours, win)
+        else
+            return
+        end
+    end
+    if #ours == 0 then return end
+    -- Floats first: a tab page cannot be left with floats alone.
+    for _, win in ipairs(floats) do pcall(vim.api.nvim_win_close, win, true) end
+    for _, win in ipairs(ours) do pcall(vim.api.nvim_win_close, win, true) end
+end
+
+vim.api.nvim_create_autocmd('WinClosed', {
+    group = vim.api.nvim_create_augroup('foyer_tidy', { clear = true }),
+    callback = function(ev)
+        local win = tonumber(ev.match)
+        if not (win and vim.api.nvim_win_is_valid(win)) then return end
+        local tab = vim.api.nvim_win_get_tabpage(win)
+        -- Once it has gone: no window may close while one is closing.
+        vim.schedule(function() tidy(tab) end)
+    end,
+})
 
 M.tracked_kind = tracked_kind
 M.prompt_pane = prompt_pane
