@@ -307,6 +307,10 @@ next_window()
     floats and windows squeezed flat by a full-screen neighbour. With none
     left, switch to the alternate buffer instead, like CTRL-^.
 
+                                                         *foyer.prev_window()*
+prev_window()
+    The same, backwards, in CTRL-W W order.
+
                                                             *foyer.tab_mark()*
 tab_mark({tabnr})
     The mark of tab page {tabnr}: `✓` when an agent there is done, `?` when

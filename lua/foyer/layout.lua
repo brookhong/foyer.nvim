@@ -102,14 +102,15 @@ local function is_sliver(win_id)
 end
 
 -- The tab page's other windows in CTRL-W w order, starting after the current
--- one and wrapping around. Floats are left out: one sitting over a window is
--- not a destination, and does not make that window any less full.
-local function other_wins()
+-- one and wrapping around, or in CTRL-W W order with {step} -1. Floats are
+-- left out: one sitting over a window is not a destination, and does not make
+-- that window any less full.
+local function other_wins(step)
     local wins = {}
     local last = vim.fn.winnr('$')
     local cur = vim.fn.winnr()
     for i = 1, last - 1 do
-        local win = vim.fn.win_getid((cur + i - 1) % last + 1)
+        local win = vim.fn.win_getid((cur - 1 + step * i) % last + 1)
         if vim.api.nvim_win_get_config(win).relative == '' then
             table.insert(wins, win)
         end
@@ -117,14 +118,15 @@ local function other_wins()
     return wins
 end
 
--- Move to the next window worth looking at, skipping the slivers, or switch to
--- the alternate buffer when the screen holds nothing else: no other window, or
--- only ones squeezed flat by a window filling the screen. Roominess is measured
--- on the spot rather than read back from toggle_full_size(), whose saved size
--- outlives the layout it was taken in — a window would otherwise go on claiming
--- to be full after the user closed or resized the neighbour it had squeezed.
-function M.next_window()
-    local others = other_wins()
+-- Move to the next window worth looking at, or with {step} -1 the one before,
+-- skipping the slivers, or switch to the alternate buffer when the screen holds
+-- nothing else: no other window, or only ones squeezed flat by a window filling
+-- the screen. Roominess is measured on the spot rather than read back from
+-- toggle_full_size(), whose saved size outlives the layout it was taken in — a
+-- window would otherwise go on claiming to be full after the user closed or
+-- resized the neighbour it had squeezed.
+local function step_window(step)
+    local others = other_wins(step)
     for _, win in ipairs(others) do
         if not is_sliver(win) then
             vim.api.nvim_set_current_win(win)
@@ -137,12 +139,17 @@ function M.next_window()
         -- pane its size back and step into it. Restoring drops the saved size,
         -- so the second pass cannot arrive back here.
         M.toggle_full_size()
-        M.next_window()
+        step_window(step)
         return
     end
 
     vim.cmd('b#')
 end
+
+function M.next_window() step_window(1) end
+
+-- The same, the other way round: in CTRL-W W order.
+function M.prev_window() step_window(-1) end
 
 M.is_sliver = is_sliver
 

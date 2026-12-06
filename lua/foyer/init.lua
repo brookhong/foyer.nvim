@@ -1987,5 +1987,6 @@ end
 
 M.toggle_full_size = layout.toggle_full_size
 M.next_window = layout.next_window
+M.prev_window = layout.prev_window
 
 return M
