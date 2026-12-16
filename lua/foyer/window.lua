@@ -58,6 +58,16 @@ local function dismiss(win_id, bufnr)
             end
         end
     end
+    -- A prompt split beside its terminal is also the one the terminal's <C-o>
+    -- goes back to: it stays, for that, with the draft discarded and what it
+    -- carried with it, as a send would leave it.
+    if term_win and bufnr and vim.api.nvim_buf_is_valid(bufnr) and vim.api.nvim_win_is_valid(term_win)
+        and vim.w[term_win].foyer_prompt == bufnr then
+        vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, {})
+        vim.b[bufnr].foyer_selection = nil
+        vim.b[bufnr].foyer_title = vim.b[bufnr].foyer_bare_title or vim.b[bufnr].foyer_title
+        bufnr = nil
+    end
     if bufnr and vim.api.nvim_buf_is_valid(bufnr) then
         -- Wiping a buffer closes the windows showing it, and a window left
         -- showing it here is the user's: give it something else first.

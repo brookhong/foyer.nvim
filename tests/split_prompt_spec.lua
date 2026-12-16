@@ -420,4 +420,26 @@ for _, case in ipairs({ { key = 'o', side = 'below' } }) do
     end)
 end
 
+-- Closed with <Esc> or <C-c>, the split took the terminal's prompt with it:
+-- the buffer was wiped, and the terminal's <C-o> fell through to Vim's, back
+-- along the jump list to the file.
+for _, split in ipairs({ 'O', 'o' }) do
+    for _, key in ipairs({ '<Esc>', '<C-c>' }) do
+        H.test(split .. ', closed with ' .. key .. ': the terminal\'s <C-o> still finds its prompt', function()
+            local term, tw = terminal()
+            H.feed(split)
+            local p = H.state().buf
+            if key == '<C-c>' then vim.api.nvim_buf_set_lines(p, 0, -1, false, { 'thrown away' }) end
+            vim.cmd('stopinsert')
+            H.feed(key)
+            H.eq(tw, H.state().win, 'back in the terminal')
+            H.eq(term, H.state().buf, 'the terminal')
+            H.feed('<C-o>')
+            H.ok(H.state().prompt, 'the prompt, not the file: ' .. vim.api.nvim_buf_get_name(H.state().buf))
+            H.eq(p, H.state().buf, 'the same one')
+            H.eq({ '' }, lines(), 'empty, the draft discarded')
+        end)
+    end
+end
+
 H.finish()

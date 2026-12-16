@@ -1608,6 +1608,8 @@ function M.send(term_key, opts)
         create_window(win_type, title, function(bufnr, win_id, reused)
             -- The terminal <C-o> shows, on the buffer.
             vim.b[bufnr].foyer_term = target_buf
+            -- Its frame with nothing attached, once what it carried is gone.
+            vim.b[bufnr].foyer_bare_title = bare_title
             vim.b[bufnr].foyer_term_title = term
             -- A split's prompt outlives the send that opened it, so this send's
             -- ref, seed and history have to reach the buffer rather than the
