@@ -68,6 +68,17 @@ local function dismiss(win_id, bufnr)
         vim.b[bufnr].foyer_title = vim.b[bufnr].foyer_bare_title or vim.b[bufnr].foyer_title
         bufnr = nil
     end
+    -- Nor while another window of foyer's shows it or goes back to it with
+    -- <C-o>: one split off this one, sharing its prompt.
+    if bufnr then
+        for _, win in ipairs(vim.api.nvim_list_wins()) do
+            if win ~= win_id and (vim.w[win].foyer_own or vim.w[win].foyer_return_buf ~= nil)
+                and (vim.api.nvim_win_get_buf(win) == bufnr or vim.w[win].foyer_prompt == bufnr) then
+                bufnr = nil
+                break
+            end
+        end
+    end
     if bufnr and vim.api.nvim_buf_is_valid(bufnr) then
         -- Wiping a buffer closes the windows showing it, and a window left
         -- showing it here is the user's: give it something else first.
@@ -588,6 +599,30 @@ vim.api.nvim_create_autocmd('WinClosed', {
         local tab = vim.api.nvim_win_get_tabpage(win)
         -- Once it has gone: no window may close while one is closing.
         vim.schedule(function() tidy(tab) end)
+    end,
+})
+
+-- A window split off one of foyer's -- :split, :vsplit, CTRL-W s -- shows the
+-- same prompt or terminal, but a split copies no window variables: without
+-- them, its keys would be Vim's, <CR> no close and <C-o> no way back to the
+-- prompt. It is foyer's too: closed by its keys, going back to the same
+-- prompt. Not the one foyer keeps and reuses, which stays the original.
+-- Checked once the split is done, when what it shows is settled.
+vim.api.nvim_create_autocmd('WinNew', {
+    group = vim.api.nvim_create_augroup('foyer_split_off', { clear = true }),
+    callback = function()
+        local new = vim.api.nvim_get_current_win()
+        local from = vim.fn.win_getid(vim.fn.winnr('#'))
+        vim.schedule(function()
+            if not (vim.api.nvim_win_is_valid(new) and from ~= 0 and vim.api.nvim_win_is_valid(from)) then return end
+            if vim.w[new].foyer_own or not is_foyer_window(from) then return end
+            if vim.api.nvim_win_get_config(new).relative ~= '' then return end
+            local buf = vim.api.nvim_win_get_buf(new)
+            if buf ~= vim.api.nvim_win_get_buf(from) then return end
+            if not (vim.b[buf].foyer_prompt or vim.b[buf].foyer_terminal) then return end
+            vim.w[new].foyer_own = true
+            vim.w[new].foyer_prompt = vim.w[from].foyer_prompt
+        end)
     end,
 })
 

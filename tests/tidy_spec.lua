@@ -68,6 +68,8 @@ H.test('a window of the user\'s showing the terminal is theirs, and stays', func
     local tab = second_tab(file)
     local code = vim.api.nvim_get_current_win()
     local t = terminal()
+    -- Split off the file, not the terminal: a split of foyer's is foyer's.
+    vim.api.nvim_set_current_win(code)
     vim.cmd('vsplit')
     vim.api.nvim_set_current_buf(t.buf)
     local theirs = vim.api.nvim_get_current_win()

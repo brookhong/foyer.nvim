@@ -176,6 +176,17 @@ H.test('a window squeezed flat is left out, its buffer still offered', function(
     H.eq('Buffers', squeezed['README.md'], 'as a buffer once squeezed: ' .. vim.inspect(squeezed))
 end)
 
+H.test('its label opens it here, not in the sliver', function()
+    child.lua('require("foyer").toggle_full_size()')
+    local before = child.lua('return _G.where()')
+    local labels = open()
+    child.type(labels['README.md'], 300)
+    local after = child.lua('return _G.where()')
+    child.lua('vim.cmd("b#"); require("foyer").toggle_full_size()')
+    H.eq(before.win, after.win, 'the window it was picked from')
+    H.eq('README.md', after.file, 'showing it')
+end)
+
 child.stop()
 
 -- Names, from paths alone: the Windows ones read as Windows paths.
@@ -380,6 +391,81 @@ H.test('the one file left, hidden behind a terminal of foyer\'s, is still listed
 end)
 
 lone.stop()
+
+-- From foyer's own windows: the agent's split and a prompt beside its
+-- terminal hold no file, so a label sends one elsewhere.
+local agent = H.child(([[
+    local foyer = require('foyer')
+    foyer.setup({ commands = { q = { %q, %q } } })
+    foyer.is_idle = function() return true end
+    vim.cmd('edit LICENSE | badd README.md')
+    _G.code = vim.api.nvim_get_current_win()
+    vim.keymap.set('n', '<F12>', foyer.jump)
+    function _G.where()
+        local buf = vim.api.nvim_get_current_buf()
+        return { win = vim.api.nvim_get_current_win(), tabs = #vim.api.nvim_list_tabpages(),
+            file = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ':t'), errmsg = vim.v.errmsg,
+            foyers = vim.b[buf].foyer_prompt == true or vim.b[buf].foyer_terminal == true }
+    end
+]]):format(H.quiet[1], H.quiet[2]) .. LABELS)
+vim.wait(300)
+
+-- Pick README.md's label from where the child is.
+local function pick_readme()
+    agent.lua('vim.v.errmsg = ""')
+    agent.type('<F12>', 300)
+    local labels = agent.lua('return _G.labels()')
+    agent.type(labels['README.md'] or '<Esc>', 300)
+    return agent.lua('return _G.where()')
+end
+
+H.test('from the agent\'s prompt, a buffer opens in the window you came from', function()
+    agent.lua('require("foyer").prompt({ key = "q" }); vim.cmd("stopinsert")')
+    vim.wait(300)
+    H.eq(true, agent.lua('return _G.where()').foyers, 'in the prompt')
+    local w = pick_readme()
+    H.eq(agent.lua('return _G.code'), w.win, 'the code window')
+    H.eq('README.md', w.file, 'showing it')
+    agent.lua('vim.cmd("b LICENSE")')
+end)
+
+H.test('from a prompt split beside the terminal, too, and with no error', function()
+    -- The agent's split, showing its terminal: <C-o> from its prompt.
+    agent.lua([[
+        vim.api.nvim_set_current_win(_G.code)
+        require('foyer').prompt({ key = 'q' })
+        vim.cmd('stopinsert')
+    ]])
+    vim.wait(300)
+    agent.type('<C-o>', 300)
+    agent.type('O', 300)
+    -- Something in it, so <Esc> out of Insert mode leaves it open.
+    agent.type('a draft<Esc>', 200)
+    local pane = agent.lua('return vim.api.nvim_get_current_win()')
+    H.eq(true, agent.lua('return vim.w.foyer_pane_of ~= nil'), 'in the split')
+    local w = pick_readme()
+    H.eq('', w.errmsg, 'no E1513')
+    H.eq('README.md', w.file, 'showing it')
+    H.eq(false, w.foyers, 'in an ordinary window')
+    H.ok(w.win ~= pane, 'not the split')
+    H.eq(true, agent.lua('return vim.api.nvim_win_is_valid(...)', pane), 'which stays')
+    agent.lua('vim.cmd("b LICENSE")')
+end)
+
+H.test('with no ordinary window in the tab page, a new tab', function()
+    agent.lua([[
+        vim.cmd('stopinsert | tabnew')
+        require('foyer').prompt({ key = 'q', show = true })
+        vim.cmd('stopinsert')
+    ]])
+    vim.wait(300)
+    local tabs = agent.lua('return #vim.api.nvim_list_tabpages()')
+    local w = pick_readme()
+    H.eq(tabs + 1, w.tabs, 'one more tab page')
+    H.eq('README.md', w.file, 'showing it')
+end)
+
+agent.stop()
 
 -- More buffers than there are keys, in two windows, with old files besides.
 local many = H.child([[

@@ -634,8 +634,10 @@ local buildLinesForTabs = function(names, max_width)
 end
 
 -- Jump to a window already showing `bufnr`, preferring one in the current tab.
+-- Not one squeezed flat: that is why the buffer is listed among the buffers,
+-- and a label for it would only land in a sliver.
 local function focusWindowWithBuf(bufnr)
-    local wins = vim.fn.win_findbuf(bufnr)
+    local wins = vim.tbl_filter(function(w) return not is_sliver(w) end, vim.fn.win_findbuf(bufnr))
     if #wins == 0 then
         return false
     end
@@ -689,6 +691,36 @@ local function loadHere(buf)
         and not vim.bo[before].modified and #vim.fn.win_findbuf(before) == 0 then
         pcall(api.nvim_buf_delete, before, {})
     end
+end
+
+-- Whether {win} shows one of foyer's prompts or terminals.
+local function isFoyers(win)
+    local buf = api.nvim_win_get_buf(win)
+    return vim.b[buf].foyer_prompt == true or vim.b[buf].foyer_terminal == true
+end
+
+-- A window a buffer may be loaded into: in this tab page, no float, not
+-- squeezed flat, and none of foyer's.
+local function isOrdinary(win)
+    return win ~= 0 and api.nvim_win_is_valid(win)
+        and api.nvim_win_get_tabpage(win) == api.nvim_get_current_tabpage()
+        and api.nvim_win_get_config(win).relative == '' and not is_sliver(win) and not isFoyers(win)
+end
+
+-- Where a buffer goes that is to be shown "here": this window, unless it is
+-- one of foyer's -- the agent's split, a prompt beside its terminal, a float
+-- -- where a file would push the agent out of view, or not go in at all.
+-- Then the window the user was in before, if it is an ordinary one, else any
+-- ordinary one in this tab page, else false: a new tab.
+local function landing()
+    local cur = api.nvim_get_current_win()
+    if not isFoyers(cur) then return cur end
+    local prev = vim.fn.win_getid(vim.fn.winnr('#'))
+    if isOrdinary(prev) then return prev end
+    for _, win in ipairs(api.nvim_tabpage_list_wins(0)) do
+        if isOrdinary(win) then return win end
+    end
+    return false
 end
 
 local function findBufByName(path)
@@ -956,7 +988,11 @@ function M.open()
         if type(data) == "table" and data.win then
             if not api.nvim_win_is_valid(data.win) then return end
             if shifted then
-                loadHere(api.nvim_win_get_buf(data.win))
+                local buf = api.nvim_win_get_buf(data.win)
+                local win = landing()
+                if not win then return vim.cmd(string.format("tab sbuffer %d", buf)) end
+                api.nvim_set_current_win(win)
+                loadHere(buf)
             else
                 api.nvim_set_current_win(data.win)
             end
@@ -972,6 +1008,12 @@ function M.open()
             return
         end
         if not (target and focusWindowWithBuf(target)) then
+            local win = landing()
+            if not win then
+                if target then return vim.cmd(string.format("tab sbuffer %d", target)) end
+                return vim.cmd("tabedit " .. vim.fn.fnameescape(data))
+            end
+            api.nvim_set_current_win(win)
             if type(data) == "number" then
                 vim.cmd(string.format("b %d", data))
             else

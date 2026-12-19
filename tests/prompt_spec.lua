@@ -781,6 +781,60 @@ H.test('in a window of its own, a terminal\'s <C-o> is Vim\'s', function()
     H.ok(not H.state().prompt, 'not into a prompt')
 end)
 
+-- A split copies no window variables: the new window showed the terminal,
+-- or the prompt, with foyer's keys handed back to Vim.
+for _, cmd in ipairs({ 'split', 'vsplit' }) do
+    H.test(':' .. cmd .. ' of the terminal: the new window\'s keys are foyer\'s, the original\'s untouched', function()
+        H.reset(file)
+        prompt()
+        local p = H.state().buf
+        H.send('hello')
+        vim.cmd('stopinsert')
+        local orig, term = H.state().win, H.state().buf
+        vim.cmd(cmd)
+        H.wait(50)
+        local copy = H.state().win
+        H.ok(copy ~= orig and H.state().buf == term, 'a second window on the terminal')
+        H.feed('<C-o>')
+        H.eq(p, H.state().buf, '<C-o> reaches the prompt')
+        H.feed('<C-o>')
+        H.feed('<CR>')
+        H.ok(not vim.api.nvim_win_is_valid(copy), '<CR> closes it')
+        H.ok(vim.api.nvim_win_is_valid(orig), 'not the original')
+        vim.api.nvim_set_current_win(orig)
+        H.feed('<C-o>')
+        H.eq(p, H.state().buf, 'whose <C-o> still finds the prompt')
+    end)
+end
+
+H.test(':split of a prompt: <C-c> in the new window closes it alone, the prompt kept', function()
+    H.reset(file)
+    prompt()
+    local orig, p = H.state().win, H.state().buf
+    vim.api.nvim_buf_set_lines(p, 0, -1, false, { 'a draft' })
+    vim.cmd('stopinsert | split')
+    H.wait(50)
+    local copy = H.state().win
+    H.feed('<C-c>')
+    H.ok(not vim.api.nvim_win_is_valid(copy), 'closed')
+    H.eq(p, vim.api.nvim_win_get_buf(orig), 'the original still on the prompt')
+    H.eq({ 'a draft' }, vim.api.nvim_buf_get_lines(p, 0, -1, false), 'the draft kept')
+end)
+
+H.test('a window of the user\'s pointed at the terminal stays theirs', function()
+    H.reset(file)
+    prompt()
+    H.send('hello')
+    vim.cmd('stopinsert')
+    local term = H.state().buf
+    vim.cmd('wincmd p | split')
+    H.wait(50)
+    vim.cmd('buffer ' .. term)
+    local mine = H.state().win
+    H.feed('<CR>')
+    H.ok(vim.api.nvim_win_is_valid(mine), '<CR> is Vim\'s there: no close')
+end)
+
 H.test('history is saved even when the cache directory does not exist yet', function()
     H.reset(file)
     local cache = vim.fn.stdpath('cache')
