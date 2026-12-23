@@ -20,6 +20,7 @@ local COL_SEP = "│"
 -- bottom edge.
 local TITLE = " Jump / Foyer "
 local FOOTER = " label: go · Shift: here / new tab · <Esc> "
+local PICK_FOOTER = " label: pick · <Esc> "
 
 -- Display cells of {s}. The box-drawing characters the picker is drawn with
 -- are ambiguous-width, two cells with 'ambiwidth' double, so nothing is laid
@@ -554,8 +555,8 @@ end
 -- under a line of BAND_SEP, so that no line is wider than the picker. A cell
 -- too wide even alone has its names shortened until it fits.
 local BAND_SEP = "─"
-local buildLinesForTabs = function(names, max_width)
-    local tabs = api.nvim_list_tabpages()
+local buildLinesForTabs = function(names, max_width, only_here)
+    local tabs = only_here and { api.nvim_get_current_tabpage() } or api.nvim_list_tabpages()
     local cur_win = api.nvim_get_current_win()
     local tabCells = {}
     local total = 0
@@ -759,7 +760,51 @@ end
 local buf_picker_hl_ns = api.nvim_create_namespace('foyer_jump_hl')
 local BS = vim.api.nvim_replace_termcodes("<BS>", true, true, true)
 local ESC = vim.api.nvim_replace_termcodes("<Esc>", true, true, true)
-function M.open()
+-- What picking {data} does: a window, gone to; a buffer or old file, opened
+-- here. With {shifted}, the other thing: a window's buffer brought here, a
+-- buffer or old file opened in a new tab. See M.open().
+local function act(data, shifted)
+    if type(data) == "table" and data.win then
+        if not api.nvim_win_is_valid(data.win) then return end
+        if shifted then
+            local buf = api.nvim_win_get_buf(data.win)
+            local win = landing()
+            if not win then return vim.cmd(string.format("tab sbuffer %d", buf)) end
+            api.nvim_set_current_win(win)
+            loadHere(buf)
+        else
+            api.nvim_set_current_win(data.win)
+        end
+        return
+    end
+    local target = type(data) == "number" and data or findBufByName(data)
+    if shifted then
+        if target then
+            vim.cmd(string.format("tab sbuffer %d", target))
+        else
+            vim.cmd("tabedit " .. vim.fn.fnameescape(data))
+        end
+        return
+    end
+    if not (target and focusWindowWithBuf(target)) then
+        local win = landing()
+        if not win then
+            if target then return vim.cmd(string.format("tab sbuffer %d", target)) end
+            return vim.cmd("tabedit " .. vim.fn.fnameescape(data))
+        end
+        api.nvim_set_current_win(win)
+        if type(data) == "number" then
+            vim.cmd(string.format("b %d", data))
+        else
+            vim.cmd.edit(vim.fn.fnameescape(data))
+        end
+    end
+end
+
+-- The picker. {opts.pick}: only this tab page's other windows, and the one
+-- picked is returned, nil for none, rather than gone to.
+function M.open(opts)
+    opts = opts or {}
     -- build buffer names
     -- use the whole editor area (outermost window), not the current window
     local tabline = (vim.o.showtabline == 2 or (vim.o.showtabline == 1 and #api.nvim_list_tabpages() > 1)) and 1 or 0
@@ -782,10 +827,15 @@ function M.open()
     local max_marks = config.jump.max_entries or #config.jump.characters
     local bufLines, bufData, bufTotal, bufHls, bufSlots, bufAll, bufWidth, bufHeight
     local function buildTabsAndBuffers(names)
-        tabLines, tabData, tabHls, tabSlots = buildLinesForTabs(names, max_width)
+        tabLines, tabData, tabHls, tabSlots = buildLinesForTabs(names, max_width, opts.pick)
         tabWidth, tabHeight = 0, 0
         if #tabData > 0 then
             tabWidth, tabHeight = layout(tabLines, max_width)
+        end
+        if opts.pick then
+            bufLines, bufData, bufTotal, bufHls, bufSlots, bufAll = {}, {}, 0, {}, {}, 0
+            bufWidth, bufHeight = 0, 0
+            return
         end
 
         -- buffers shown in a window listed in Windows are already reachable, skip them
@@ -809,7 +859,7 @@ function M.open()
     buildTabsAndBuffers(names)
     local markTotal = #tabData + bufTotal
     local oldPaths = {}
-    if markTotal < max_marks and tabHeight + bufHeight < max_height then
+    if not opts.pick and markTotal < max_marks and tabHeight + bufHeight < max_height then
         oldPaths = collectOldFiles(max_marks - markTotal)
     end
 
@@ -846,7 +896,8 @@ function M.open()
 
     -- Wide enough for the frame's title and footer too, or they are cut, as
     -- long as the screen has room.
-    width = math.min(max_width, math.max(width, cells(TITLE) + 2, cells(FOOTER) + 2))
+    local footer = opts.pick and PICK_FOOTER or FOOTER
+    width = math.min(max_width, math.max(width, cells(TITLE) + 2, cells(footer) + 2))
 
     -- assemble sections; data order must match mark order in the picker
     local lines, data, hls, positions = {}, {}, {}, {}
@@ -883,6 +934,8 @@ function M.open()
 
     -- check before opening the picker window, so a failure doesn't leave it open
     assert(#positions == #data, "foyer.jump: label slots don't match entries")
+    -- Nothing to pick from: no other window in this tab page.
+    if opts.pick and #data == 0 then return nil end
 
     -- show buffer picker
     local original_win_id = vim.api.nvim_get_current_win()
@@ -905,7 +958,7 @@ function M.open()
         border = 'rounded',
         title = TITLE,
         title_pos = 'center',
-        footer = FOOTER,
+        footer = footer,
         footer_pos = 'right',
         zindex = 50,
     })
@@ -983,43 +1036,10 @@ function M.open()
     -- old file into this one, which shows none of them. Shift does the other
     -- thing: brings a window's buffer here, or opens a buffer or old file in a
     -- new tab.
-    if ch ~= ESC and #matches == 1 then
-        local data = matches[1].data
-        if type(data) == "table" and data.win then
-            if not api.nvim_win_is_valid(data.win) then return end
-            if shifted then
-                local buf = api.nvim_win_get_buf(data.win)
-                local win = landing()
-                if not win then return vim.cmd(string.format("tab sbuffer %d", buf)) end
-                api.nvim_set_current_win(win)
-                loadHere(buf)
-            else
-                api.nvim_set_current_win(data.win)
-            end
-            return
-        end
-        local target = type(data) == "number" and data or findBufByName(data)
-        if shifted then
-            if target then
-                vim.cmd(string.format("tab sbuffer %d", target))
-            else
-                vim.cmd("tabedit " .. vim.fn.fnameescape(data))
-            end
-            return
-        end
-        if not (target and focusWindowWithBuf(target)) then
-            local win = landing()
-            if not win then
-                if target then return vim.cmd(string.format("tab sbuffer %d", target)) end
-                return vim.cmd("tabedit " .. vim.fn.fnameescape(data))
-            end
-            api.nvim_set_current_win(win)
-            if type(data) == "number" then
-                vim.cmd(string.format("b %d", data))
-            else
-                vim.cmd.edit(vim.fn.fnameescape(data))
-            end
-        end
+    local picked = ch ~= ESC and #matches == 1 and matches[1].data or nil
+    if opts.pick then return picked and picked.win end
+    if picked then
+        act(picked, shifted)
     elseif ch ~= ESC then
         fallback()
     end

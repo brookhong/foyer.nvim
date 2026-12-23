@@ -303,6 +303,33 @@ jump()
     else a new tab. <BS> starts the label again, <Esc> cancels, and any
     other key hands over to `jump.fallback`.
 
+                                                         *foyer.pick_window()*
+pick_window()
+    The |foyer.jump()| picker, with only this tab page's other windows, laid
+    out as on screen. Returns the window picked, without going to it, or nil
+    for <Esc> or a key that is no label, and when there is no other window.
+
+                                                         *foyer.pair_window()*
+pair_window()
+    Pair the current window with one picked among this tab page's others,
+    with |foyer.pick_window()|, for |foyer.pair_switch()|. <Esc> ends the
+    pair, as |foyer.pair_end()| does; so does one of its windows closing.
+    Each tab page has its own.
+
+                                                         *foyer.pair_switch()*
+pair_switch()
+    Go to the other window of the pair; from a window outside it, to the one
+    of the pair used last. With no pair, |foyer.next_window()|. >lua
+        local foyer = require('foyer')
+        vim.keymap.set('n', '<Tab>', foyer.pair_switch)
+        -- :TabToggle pairs, :TabToggle! ends the pair.
+        vim.api.nvim_create_user_command('TabToggle', function(o)
+            if o.bang then foyer.pair_end() else foyer.pair_window() end
+        end, { bang = true })
+<
+                                                            *foyer.pair_end()*
+pair_end()
+    End this tab page's pair, without the picker.
                                                          *foyer.next_window()*
 next_window()
     Move to the next window worth looking at, in CTRL-W w order, skipping

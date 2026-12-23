@@ -1987,8 +1987,16 @@ function M.jump()
     return require('foyer.jump').open()
 end
 
+-- The window picked, among this tab page's others, nil for none.
+function M.pick_window()
+    return require('foyer.jump').open({ pick = true })
+end
+
 M.toggle_full_size = layout.toggle_full_size
 M.next_window = layout.next_window
 M.prev_window = layout.prev_window
+M.pair_window = layout.pair_window
+M.pair_switch = layout.pair_switch
+M.pair_end = layout.pair_end
 
 return M

@@ -134,4 +134,94 @@ H.test('prev_window() goes the other way, past squeezed windows too', function()
     H.eq(b, vim.api.nvim_get_current_win(), 'the squeezed last one skipped')
 end)
 
+-- pair_window() with the picker's answer given: {win}, or nil for <Esc>.
+local function pair_with(win)
+    local jump = require('foyer.jump')
+    local open = jump.open
+    jump.open = function() return win end
+    local said, notify = {}, vim.notify
+    vim.notify = function(m) table.insert(said, m) end
+    foyer.pair_window()
+    jump.open, vim.notify = open, notify
+    return said
+end
+
+H.test('pair_switch() goes between the pair, and back to it from a detour', function()
+    vim.cmd('silent! only | edit README.md')
+    for _ = 1, 3 do vim.cmd('vsplit') end
+    local a, b, c, d = unpack(vim.api.nvim_tabpage_list_wins(0))
+    vim.api.nvim_set_current_win(a)
+    local said = pair_with(d)
+    H.ok(said[1] and said[1]:find('paired with README.md', 1, true), vim.inspect(said))
+    foyer.pair_switch()
+    H.eq(d, vim.api.nvim_get_current_win(), 'to the other')
+    foyer.pair_switch()
+    H.eq(a, vim.api.nvim_get_current_win(), 'and back')
+    foyer.pair_switch()
+    vim.api.nvim_set_current_win(b)
+    foyer.pair_switch()
+    H.eq(d, vim.api.nvim_get_current_win(), 'from a detour, the one of the pair used last')
+    vim.api.nvim_set_current_win(c)
+    pair_with(nil)
+end)
+
+H.test('<Esc> ends the pair, and so does one of it closing: then next_window()', function()
+    vim.cmd('silent! only | edit README.md | vsplit | vsplit')
+    local a, b, c = unpack(vim.api.nvim_tabpage_list_wins(0))
+    vim.api.nvim_set_current_win(a)
+    pair_with(c)
+    local said = pair_with(nil)
+    H.eq({ 'foyer.nvim: pair ended' }, said, 'said so')
+    foyer.pair_switch()
+    H.eq(b, vim.api.nvim_get_current_win(), 'the next window')
+    vim.api.nvim_set_current_win(a)
+    pair_with(c)
+    vim.api.nvim_win_close(c, true)
+    vim.api.nvim_set_current_win(a)
+    foyer.pair_switch()
+    H.eq(b, vim.api.nvim_get_current_win(), 'one of it gone: the next window')
+    H.eq(nil, vim.t.foyer_pair, 'and the pair forgotten')
+end)
+
+H.test('pair_end() ends it, without the picker, and says so once', function()
+    vim.cmd('silent! only | edit README.md | vsplit | vsplit')
+    local a, b, c = unpack(vim.api.nvim_tabpage_list_wins(0))
+    vim.api.nvim_set_current_win(a)
+    pair_with(c)
+    local jump = require('foyer.jump')
+    local open, opened = jump.open, false
+    jump.open = function() opened = true end
+    local said, notify = {}, vim.notify
+    vim.notify = function(m) table.insert(said, m) end
+    foyer.pair_end()
+    foyer.pair_end()
+    jump.open, vim.notify = open, notify
+    H.eq(false, opened, 'no picker')
+    H.eq({ 'foyer.nvim: pair ended' }, said, 'said once: the second had nothing to end')
+    foyer.pair_switch()
+    H.eq(b, vim.api.nvim_get_current_win(), 'the next window')
+end)
+
+H.test('alone in the tab page, pair_window() says there is nothing to pair with', function()
+    vim.cmd('silent! only')
+    local said = pair_with(nil)
+    H.eq({ 'foyer.nvim: no other window here to pair with' }, said, 'said so')
+end)
+
+H.test('each tab page has its own pair', function()
+    vim.cmd('silent! tabonly | silent! only | edit README.md | vsplit')
+    local a, b = unpack(vim.api.nvim_tabpage_list_wins(0))
+    vim.api.nvim_set_current_win(a)
+    pair_with(b)
+    vim.cmd('tabnew | vsplit')
+    local x = vim.api.nvim_get_current_win()
+    foyer.pair_switch()
+    H.ok(vim.api.nvim_get_current_win() ~= x, 'this tab page: no pair, the next window')
+    vim.cmd('tabprevious')
+    vim.api.nvim_set_current_win(a)
+    foyer.pair_switch()
+    H.eq(b, vim.api.nvim_get_current_win(), 'the first one\'s pair kept')
+    vim.cmd('silent! tabonly')
+end)
+
 H.finish()

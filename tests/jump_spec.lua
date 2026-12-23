@@ -532,4 +532,68 @@ H.test('without Telescope, the fallback offers the buffers left out too', functi
 end)
 
 many.stop()
+-- pick_window(): this tab page's windows only, the one picked handed back.
+local picker = H.child([[
+    local foyer = require('foyer')
+    foyer.setup({})
+    vim.cmd('edit README.md | vsplit LICENSE | vsplit')
+    vim.cmd('tabnew lua/foyer/init.lua')
+    vim.cmd('tabprevious')
+    vim.keymap.set('n', '<F12>', function() _G.picked = foyer.pick_window() or false end)
+]] .. LABELS)
+vim.wait(300)
+
+-- Open the picker, read its labels and sections, and type {key}.
+local function pick(key)
+    picker.lua('_G.picked = nil; _G.before = vim.api.nvim_get_current_win()')
+    picker.type('<F12>', 300)
+    local both = picker.lua('return { _G.labels() }')
+    local labels, sections = both[1], both[2]
+    picker.type(key and key(labels) or '<Esc>', 300)
+    return labels, sections, picker.lua('return _G.picked'), picker.lua('return vim.api.nvim_get_current_win() == _G.before')
+end
+
+H.test('pick_window() lists this tab page\'s windows, nothing else', function()
+    local labels, sections = pick()
+    local names = vim.tbl_keys(labels)
+    table.sort(names)
+    H.eq({ 'LICENSE', 'README.md' }, names, 'the two others here: ' .. vim.inspect(labels))
+    for _, sec in pairs(sections) do H.eq('Windows', sec, 'windows only') end
+end)
+
+H.test('the window picked is handed back, and not gone to', function()
+    local _, _, picked, stayed = pick(function(l) return l['README.md'] end)
+    H.ok(type(picked) == 'number', 'a window: ' .. tostring(picked))
+    H.eq('README.md', picker.lua('return vim.fn.fnamemodify(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(...)), ":t")', picked),
+        'README.md\'s')
+    H.eq(true, stayed, 'still where it was opened from')
+end)
+
+H.test('<Esc>, or a key that is no label, hands back nothing', function()
+    local _, _, picked = pick()
+    H.eq(false, picked, '<Esc>')
+    _, _, picked = pick(function() return 'j' end)
+    H.eq(false, picked, 'no label, and no fallback either')
+end)
+
+H.test('pair_window() pairs with the window picked from the real picker', function()
+    picker.lua('_G.from = vim.api.nvim_get_current_win()')
+    picker.lua('vim.keymap.set("n", "<F11>", require("foyer").pair_window)')
+    picker.type('<F11>', 300)
+    local labels = picker.lua('return _G.labels()')
+    picker.type(labels['README.md'], 300)
+    local pair = picker.lua('return vim.t.foyer_pair')
+    H.eq(picker.lua('return _G.from'), pair and pair[1], 'this window')
+    H.eq('README.md', pair and picker.lua([[return vim.fn.fnamemodify(
+        vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(...)), ':t')]], pair[2]), 'with README.md\'s')
+end)
+
+H.test('with no other window in the tab page, nothing, and no picker', function()
+    picker.lua('vim.cmd("tabnext")')
+    picker.type('<F12>', 300)
+    H.eq(false, picker.lua('return _G.picked'), 'nothing')
+    H.eq('', picker.lua('return vim.bo.filetype == "foyerjump" and "picker" or ""'), 'no picker left open')
+end)
+
+picker.stop()
 H.finish()

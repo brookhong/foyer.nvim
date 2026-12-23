@@ -151,6 +151,70 @@ function M.next_window() step_window(1) end
 -- The same, the other way round: in CTRL-W W order.
 function M.prev_window() step_window(-1) end
 
+-- Which window of this tab page's pair was used last, see pair_switch().
+vim.api.nvim_create_autocmd('WinEnter', {
+    group = vim.api.nvim_create_augroup('foyer_pair', { clear = true }),
+    callback = function()
+        local win = vim.api.nvim_get_current_win()
+        local pair = vim.t.foyer_pair
+        if pair and (win == pair[1] or win == pair[2]) then vim.t.foyer_pair_last = win end
+    end,
+})
+
+-- This tab page's pair, see pair_window(), while both its windows are still
+-- here; one closed, or moved to another tab page, ends it.
+local function pair()
+    local p = vim.t.foyer_pair
+    if not p then return nil end
+    local tab = vim.api.nvim_get_current_tabpage()
+    for _, win in ipairs(p) do
+        if not (vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_tabpage(win) == tab) then
+            vim.t.foyer_pair, vim.t.foyer_pair_last = nil, nil
+            return nil
+        end
+    end
+    return p
+end
+
+-- End this tab page's pair, saying so if there was one.
+function M.pair_end()
+    local had = pair() ~= nil
+    vim.t.foyer_pair, vim.t.foyer_pair_last = nil, nil
+    if had then vim.notify('foyer.nvim: pair ended') end
+end
+
+-- Pair the current window with one picked among this tab page's others, for
+-- pair_switch() to go between; nothing picked ends the pair. Says which.
+function M.pair_window()
+    local cur = vim.api.nvim_get_current_win()
+    -- Nothing to pick from: say so, rather than nothing at all.
+    local others = vim.tbl_filter(function(w)
+        return w ~= cur and vim.api.nvim_win_get_config(w).relative == '' and not is_sliver(w)
+    end, vim.api.nvim_tabpage_list_wins(0))
+    if #others == 0 then
+        return vim.notify('foyer.nvim: no other window here to pair with', vim.log.levels.WARN)
+    end
+    local win = require('foyer.jump').open({ pick = true })
+    if win then
+        vim.t.foyer_pair, vim.t.foyer_pair_last = { cur, win }, cur
+        local name = vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(win))
+        name = name ~= '' and vim.fn.fnamemodify(name, ':t') or '[No Name]'
+        vim.notify(('foyer.nvim: paired with %s'):format(name))
+    else
+        M.pair_end()
+    end
+end
+
+-- Go to the other window of the pair; from any other window, back to the one
+-- of the pair used last. With no pair, next_window().
+function M.pair_switch()
+    local p = pair()
+    if not p then return M.next_window() end
+    local cur = vim.api.nvim_get_current_win()
+    local to = cur == p[1] and p[2] or cur == p[2] and p[1] or vim.t.foyer_pair_last or p[1]
+    vim.api.nvim_set_current_win(to)
+end
+
 M.is_sliver = is_sliver
 
 return M
