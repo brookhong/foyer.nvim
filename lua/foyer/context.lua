@@ -3,7 +3,7 @@
 -- selection block an agent reads.
 local options = require('foyer.config')
 local config = options.options
-local project_root = options.project_root
+local session_root = options.session_root
 local roundtrip = require('foyer.roundtrip')
 
 local M = {}
@@ -38,9 +38,11 @@ local function on_disk(name)
 end
 
 -- The file {buf} holds, named the way launch_info names it: `current_file`
--- relative to `project_root`, or absolute with no `project_root`. Nil for a
--- buffer that is no file on disk: its name would point an agent at nothing.
-local function file_info(buf)
+-- relative to `project_root` -- the directory the session is rooted at, by
+-- the markers or else what {mode} chooses, the file's own directory or
+-- $HOME -- or absolute when the file does not sit under it. Nil for a buffer
+-- that is no file on disk: its name would point an agent at nothing.
+local function file_info(buf, mode)
     local name = vim.api.nvim_buf_get_name(buf)
     if not on_disk(name) then return nil end
     -- The buffer name rather than expand('%:p'): that one leaves a symlinked
@@ -48,7 +50,7 @@ local function file_info(buf)
     -- match. normalize() then settles the separators, which disagree on
     -- Windows.
     local path = vim.fs.normalize(name)
-    local root = project_root(nil, buf)
+    local root = session_root(mode, nil, buf)
     root = root and vim.fs.normalize(root)
     local relative = root and relative_to(root, path)
     return {
@@ -69,9 +71,10 @@ end
 
 -- What the user is looking at, in the conventional launch_info shape.
 -- Empty for a buffer that is no file on disk: a terminal, a scratch buffer,
--- one never written.
-local function launch_info()
-    local info = file_info(0)
+-- one never written. {mode} is the root fallback of the terminal it is for:
+-- 'file' or 'home', see session_root() in config.lua.
+local function launch_info(mode)
+    local info = file_info(0, mode)
     if not info then return {} end
     info.current_line = vim.fn.line('.')
     if in_visual() then
@@ -257,9 +260,12 @@ local function selection_appendix(opts)
     return opts.selection
 end
 
-local function capture(opts)
+-- Capture what is sent with the prompt: the launch_info a `commands` function
+-- is given, when {mode} says how a markerless file is named already, and the
+-- Visual selection. A launch_info the caller gave skips it all.
+local function capture(opts, mode)
     if opts.launch_info ~= nil then return end
-    opts.launch_info = launch_info()
+    if mode ~= nil then opts.launch_info = launch_info(mode) end
     if not in_visual() then return end
     -- A ref is only useful on a prompt that is going to open; a send that asked
     -- for no window has nowhere to put it.
@@ -277,8 +283,16 @@ local function capture(opts)
     end
 end
 
+-- Fill opts.launch_info, when capture() left it for the terminal the key
+-- chose, whose root fallback {mode} says how a markerless file is named.
+local function capture_launch_info(opts, mode)
+    if opts.launch_info == nil then opts.launch_info = launch_info(mode) end
+end
+
 M.relative_to = relative_to
 M.file_info = file_info
+M.launch_info = launch_info
+M.capture_launch_info = capture_launch_info
 M.strip_selections = strip_selections
 M.buffer_selection = buffer_selection
 M.selection_block = selection_block

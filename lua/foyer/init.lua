@@ -9,6 +9,7 @@ local create_window = window.create_window
 local options = require('foyer.config')
 local config = options.options
 local project_root = options.project_root
+local session_root = options.session_root
 local map = options.map
 local context = require('foyer.context')
 local selection_appendix = context.selection_appendix
@@ -618,6 +619,25 @@ local function term_label(buf)
     return cmdline and vim.fs.basename(cmdline:match('^%S+')) or 'the terminal'
 end
 
+-- The name of the place a terminal belongs to, said short: 'global' for one
+-- that belongs to no project. A directory's name is what tells one place from
+-- another, and can be long -- a release folder, say -- where a title or a
+-- notice has only so much room; the end of it is what tells them apart, so
+-- that is the part kept.
+local PLACE_WIDTH = 24
+local function place_name(root)
+    if not root then return 'global' end
+    local name = vim.fs.basename(root)
+    local chars = vim.fn.strchars(name)
+    if chars == 0 or vim.fn.strdisplaywidth(name) <= PLACE_WIDTH then return name end
+    local keep = chars
+    while keep > 1
+        and vim.fn.strdisplaywidth('\u{2026}' .. vim.fn.strcharpart(name, chars - keep, keep)) > PLACE_WIDTH do
+        keep = keep - 1
+    end
+    return '\u{2026}' .. vim.fn.strcharpart(name, chars - keep, keep)
+end
+
 -- The command that takes a shell named {name} to {dir}, quoted for it. cmd's
 -- cd needs /d to cross drives, and PowerShell -- Windows PowerShell above all
 -- -- reads the square brackets of a path as wildcards even quoted, so a
@@ -914,15 +934,34 @@ local function terminal_root(term)
     end
 end
 
--- The project the user is in. A file's own, found from it; but a terminal
--- of foyer's, or a prompt for one, belongs to the project it was started for,
+-- The root fallback of the terminal {key} starts: 'file' roots a file that
+-- belongs to no project at the directory holding it, 'home' at $HOME, one
+-- session shared by every such file. The entry's own root_fallback wins over
+-- the config's. A commands function has no entry table to say it yet -- it is
+-- given the root to resolve to one -- so it goes by the config's.
+local function key_fallback(key)
+    local val = config.commands[key]
+    local mode = type(val) == 'table' and val.root_fallback or config.root_fallback
+    return mode == 'file' and 'file' or 'home'
+end
+
+-- Where the session for a send started in {buf} belongs. A file's own marker
+-- root, or else where its terminal's root_fallback takes it; but a terminal
+-- of foyer's, or a prompt for one, belongs to the root it was started for,
 -- whatever the current directory -- which is all a terminal's root could be
 -- found from, its name being no path. A global one belongs to none, and
 -- leaves the question to where the user is.
-local function current_root()
-    local buf = vim.api.nvim_get_current_buf()
+local function root_for(key, buf)
     local term = vim.b[buf].foyer_terminal and buf or vim.b[buf].foyer_term
-    return term and terminal_root(term) or project_root(vim.env.HOME)
+    local root = term and terminal_root(term)
+        or session_root(key_fallback(key), vim.env.HOME, buf)
+    return root and vim.fs.normalize(root)
+end
+
+-- What a commands function is resolved with for the terminal {key}, as for any
+-- launch: the file named against the root that terminal is rooted at.
+local function info_for(key)
+    return context.launch_info(key_fallback(key))
 end
 
 -- The Program Status Protocol (OSC 7501): a program -- pi among them -- asks
@@ -1023,7 +1062,7 @@ vim.api.nvim_create_autocmd('TermRequest', {
             local notice = STATUS_NOTICE[state]
             if notice and config.notify_status ~= false and not in_view(buf) then
                 local text = ('foyer.nvim: %s · %s %s'):format(term_label(buf),
-                    root and vim.fs.basename(root) or 'global', notice[1])
+                    place_name(root), notice[1])
                 if state ~= 'done' and fields.message then text = text .. ': ' .. fields.message end
                 vim.notify(text, notice[2])
             end
@@ -1081,7 +1120,7 @@ local function busy_terminals()
         if job and vim.fn.jobwait({ job }, 0)[1] == -1 and not M.is_idle(buf, BUSY_MS) then
             local root = terminal_root(buf)
             local status = program_status[buf]
-            table.insert(busy, ('%s · %s %s'):format(term_label(buf), root and vim.fs.basename(root) or 'global',
+            table.insert(busy, ('%s · %s %s'):format(term_label(buf), place_name(root),
                 status and status.state == 'blocked' and 'is waiting for you' or 'is working'))
         end
     end
@@ -1499,11 +1538,13 @@ local function entry_bucket(entry, root)
     return root
 end
 
--- Which keys have a live terminal, each looked up in its own bucket.
-local function running_terminals(root, launch_info)
+-- Which keys have a live terminal, each looked up in its own bucket. {given}
+-- is a launch_info the caller gave, for every key, where one was given.
+local function running_terminals(source, given)
     local running = {}
     for key in pairs(config.commands) do
-        local bucket = entry_bucket(resolve_command(key, root, launch_info), root)
+        local root = root_for(key, source)
+        local bucket = entry_bucket(resolve_command(key, root, given or info_for(key)), root)
         local buf = term_bufs[bucket] and term_bufs[bucket][key]
         if buf then running[key] = buf end
     end
@@ -1546,12 +1587,12 @@ end
 
 function M.send(term_key, opts)
     opts = opts or {}
-    capture(opts)
+    capture(opts, key_fallback(term_key))
     -- Where the user is, before any window of ours opens: the file an @
     -- mention offers first, at the line the cursor is on.
     local source = vim.api.nvim_get_current_buf()
     local source_line = vim.api.nvim_win_get_cursor(0)[1]
-    local root = current_root()
+    local root = root_for(term_key, source)
     local entry = resolve_command(term_key, root, opts.launch_info)
     local bucket = entry_bucket(entry, root)
     local target_buf = term_bufs[bucket] and term_bufs[bucket][term_key] or nil
@@ -1591,7 +1632,7 @@ function M.send(term_key, opts)
         -- run per project and as the global side chat. Name where it belongs
         -- -- the picker's `global` tag, or the project -- so the frame tells
         -- the two apart before anything is sent.
-        local place = entry_is_global(entry) and 'global' or vim.fs.basename(root)
+        local place = entry_is_global(entry) and 'global' or place_name(root)
         local term = entry_name(entry) .. ' · ' .. place
         local bare_title = 'Ctrl-s to send command to 『' .. term .. ' 』'
         local title = bare_title
@@ -1745,7 +1786,7 @@ end
 -- The popup is lazy: a key typed within `picker_delay` is taken without one, so
 -- a mapping run straight through to its terminal key does not flash a window
 -- and a dimmed editor for a single frame.
-local function pick_terminal(root, launch_info, running)
+local function pick_terminal(source, running, given)
     local keys = vim.tbl_keys(config.commands)
     if #keys == 0 then
         vim.notify('foyer.nvim: no terminals configured in `commands`', vim.log.levels.WARN)
@@ -1767,7 +1808,7 @@ local function pick_terminal(root, launch_info, running)
     local rows = {}
     local name_width = 0
     for _, key in ipairs(keys) do
-        local entry = resolve_command(key, root, launch_info)
+        local entry = resolve_command(key, root_for(key, source), given or info_for(key))
         local row = {
             key = key,
             name = tostring(entry_name(entry)),
@@ -1869,9 +1910,10 @@ end
 
 function M.prompt(opts)
     opts = opts or {}
+    -- The selection, while still in Visual mode; launch_info waits for the
+    -- key, whose root fallback says how a markerless file is named.
     capture(opts)
-
-    local root = current_root()
+    local source = vim.api.nvim_get_current_buf()
     -- Every bucket, not just this project's: a global terminal is offered here
     -- too, and a buffer the user wiped must not be reported running.
     for _, bufs in pairs(term_bufs) do
@@ -1890,10 +1932,12 @@ function M.prompt(opts)
             return
         end
     else
-        term_key = pick_terminal(root, opts.launch_info, running_terminals(root, opts.launch_info))
+        term_key = pick_terminal(source, running_terminals(source, opts.launch_info), opts.launch_info)
         if not term_key then return end
     end
 
+    context.capture_launch_info(opts, key_fallback(term_key))
+    local root = root_for(term_key, source)
     local entry = resolve_command(term_key, root, opts.launch_info)
     local bucket = entry_bucket(entry, root)
     if term_bufs[bucket] == nil then
@@ -1921,8 +1965,9 @@ end
 -- the prompt. In any other window the terminal is simply shown.
 function M.alternate_terminal()
     local current = vim.api.nvim_get_current_buf()
-    local root = current_root()
-    -- What a function in `commands` is resolved with, as for any launch.
+    -- The selection, if the key was pressed in Visual mode; launch_info waits
+    -- for the terminal picked, whose root fallback says how a stray file is
+    -- named.
     local opts = {}
     capture(opts)
     local best_key, best_buf
@@ -1930,7 +1975,8 @@ function M.alternate_terminal()
     local keys = vim.tbl_keys(config.commands)
     table.sort(keys)
     for _, key in ipairs(keys) do
-        local entry = resolve_command(key, root, opts.launch_info)
+        local root = root_for(key, current)
+        local entry = resolve_command(key, root, info_for(key))
         local buf = not entry_is_global(entry) and term_bufs[root] and term_bufs[root][key]
         if buf and buf ~= current and vim.api.nvim_buf_is_valid(buf)
             and (not best_buf or (last_used[buf] or 0) > (last_used[best_buf] or 0)) then

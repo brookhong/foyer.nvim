@@ -17,8 +17,10 @@ until you are done with it here.
 
 - **One per project** — a key picks an agent, spawned in the project root on
   first use and reused after, so each repo keeps its own conversation; with a
-  CLI's `-c`, it picks that back up after a restart. An entry can be a
-  function of the project root, to choose the agent per repo.
+  CLI's `-c`, it picks that back up after a restart. A file under no root
+  marker goes by `root_fallback`: one shared session at `$HOME` (default), or
+  its own directory, say for a shell. An entry can be a function of the
+  project root, to choose the agent per repo.
 - **A side chat** — a `scope = 'global'` agent is one for the whole session,
   reached from any repo, for questions that are not about this one.
 - **A picker when you pause** — it lists every key and marks the agents

@@ -32,7 +32,7 @@ local default_keys = {
 }
 
 local config = {
-    commands = {}, root_markers = nil, bracketed_paste = true,
+    commands = {}, root_markers = nil, root_fallback = 'home', bracketed_paste = true,
     picker_delay = 500, selection_max_lines = 40, mention = true, notify_status = true, tabline = false,
     quit_guard = true, normal_on_submit = true,
     -- foyer.jump(): the keys its hint labels are made of, how many entries
@@ -48,10 +48,43 @@ local config = {
 }
 
 -- Directory markers locating the project root that scopes terminals.
+local function markers()
+    return config.root_markers or vim.g.root_markers or { '.git' }
+end
+
 -- {buf} is the buffer to look from, the current one by default.
 local function project_root(fallback, buf)
-    local markers = config.root_markers or vim.g.root_markers or { '.git' }
-    return vim.fs.root(buf or 0, markers) or fallback
+    return vim.fs.root(buf or 0, markers()) or fallback
+end
+
+-- The directory the file {buf} holds sits in, when there is one: where a
+-- session goes when its file sits under no marker, so that a file outside any
+-- project is worked on where it is, its neighbours in reach. Nil for a buffer
+-- that names no directory: one with no name, a terminal's term:// URI, or a
+-- path whose directory is not there.
+local function file_dir(buf)
+    local name = vim.api.nvim_buf_get_name(buf or 0)
+    -- A URI is no path, whatever it may look like: only real ones have a
+    -- directory of their own in the file system.
+    if name == '' or name:match('^%a[%w+.-]*://') then return nil end
+    local dir = vim.fs.dirname(vim.fs.normalize(name))
+    if not dir or dir == '' then return nil end
+    local stat = vim.uv.fs_stat(dir)
+    if not (stat and stat.type == 'directory') then return nil end
+    return dir
+end
+
+-- Where the session for {buf} belongs: the project root its file sits under by
+-- the markers; with none, {mode} chooses where it goes instead -- 'home' (or
+-- nothing said), {fallback}, one session for every file that belongs to no
+-- project, or 'file', the directory the file is in, so a shell can see its
+-- neighbours. A buffer that names no directory at all goes to {fallback}
+-- either way.
+local function session_root(mode, fallback, buf)
+    local root = vim.fs.root(buf or 0, markers())
+    if root then return root end
+    if mode ~= 'file' then return fallback end
+    return file_dir(buf) or fallback
 end
 
 -- The keys {group}.{action} maps, by mode: `{ n = { '<CR>' }, i = { ... } }`,
@@ -123,6 +156,17 @@ local function setup(opts)
     -- the default's rather than overwriting it entry by entry. What makes no
     -- sense is said so and left out, here rather than when a buffer maps it.
     local function warn(what) vim.notify('foyer.nvim: ' .. what, vim.log.levels.WARN) end
+    if config.root_fallback ~= 'file' and config.root_fallback ~= 'home' then
+        warn("root_fallback must be 'file' or 'home'")
+        config.root_fallback = 'home'
+    end
+    for key, val in pairs(config.commands) do
+        if type(val) == 'table' and val.root_fallback ~= nil
+            and val.root_fallback ~= 'file' and val.root_fallback ~= 'home' then
+            warn(("commands.%s.root_fallback must be 'file' or 'home'"):format(tostring(key)))
+            val.root_fallback = nil
+        end
+    end
     if type(user_keys) ~= 'table' then
         warn('keys must be a table of groups, prompt and terminal')
         user_keys = {}
@@ -173,6 +217,7 @@ end
 
 M.options = config
 M.project_root = project_root
+M.session_root = session_root
 M.keys = keys
 M.map = map
 M.setup = setup

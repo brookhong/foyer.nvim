@@ -85,9 +85,30 @@ commands ~
                   cwd = vim.env.HOME, scope = 'global' },
         }
 <
+    root_fallback
+              `'file'` or `'home'`, winning over the option of the same name
+              for this terminal: where a file that sits under no marker is
+              rooted. >lua
+        commands = {
+            a = { 'opencode', '-c' },                  -- shared, at $HOME
+            z = { 'zsh', root_fallback = 'file' },     -- the file's directory
+        }
+<
 root_markers ~
     Directory markers locating the project root, as |vim.fs.root()| takes
     them. Defaults to `vim.g.root_markers`, then `{ '.git' }`.
+
+root_fallback ~
+    Where a file that sits under no marker is rooted, and so where its
+    terminal starts: `'home'` (the default) at `$HOME`, one session shared by
+    every file that belongs to no project, so stray files do not each leave
+    an agent running; or `'file'` at the directory holding the file, so an
+    `output.srt` in a release folder is worked on where it is, its neighbours
+    in reach. A table in `commands` may set its own, so a shell can start in
+    the file's directory while an agent keeps one shared session; a function
+    entry goes by this option, having no table of its own to set it in. A
+    buffer that names no directory at all (one with no name, a terminal's)
+    goes to `$HOME` either way.
 
 bracketed_paste ~
     Whether a multi-line send is wrapped in bracketed paste, see
@@ -185,9 +206,12 @@ launch_info ~
             end_line = 36,    -- visual mode only
         }
 <
-    With no project root, `project_root` is absent and `current_file` is
-    absolute. In a buffer that is no file on disk the table is empty. Any
-    other key you add reaches the function too.
+    `project_root` is the directory the terminal's session is rooted at: the
+    project root by `root_markers`, or else what its `root_fallback` chooses,
+    the directory the file is in or `$HOME`. `current_file` is relative to
+    it, or absolute when the file does not sit under it. In a buffer that is
+    no file on disk the table is empty. Any other key you add reaches the
+    function too.
 
 Command {opts} accepted by |foyer.prompt()| and |foyer.send()|:
 
