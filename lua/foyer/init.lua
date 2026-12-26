@@ -15,6 +15,7 @@ local context = require('foyer.context')
 local selection_appendix = context.selection_appendix
 local capture = context.capture
 local mention = require('foyer.mention')
+local shell = require('foyer.shell')
 local roundtrip = require('foyer.roundtrip')
 local tabline = require('foyer.tabline')
 local last_output_time = {}
@@ -586,6 +587,13 @@ local function as_paste(cmd)
     return '\x1b[200~' .. cmd .. '\x1b[201~'
 end
 
+-- {cmd} as terminal {term} is to be sent it: typed a line at a time for one
+-- that takes many lines so, see shell.multiline(), else as a paste.
+local function as_sent(term, cmd)
+    if vim.b[term].foyer_multiline == 'lines' then return shell.as_lines(cmd) end
+    return as_paste(cmd)
+end
+
 -- Whether {buf} has finished starting: it has drawn its first screen and been
 -- quiet for SETTLE_MS since, or drawn nothing for SILENT_MS. "Drawn" means text
 -- in the buffer, not just a change to it: a new terminal reports its empty
@@ -638,22 +646,6 @@ local function place_name(root)
     return '\u{2026}' .. vim.fn.strcharpart(name, chars - keep, keep)
 end
 
--- The command that takes a shell named {name} to {dir}, quoted for it. cmd's
--- cd needs /d to cross drives, and PowerShell -- Windows PowerShell above all
--- -- reads the square brackets of a path as wildcards even quoted, so a
--- directory named `[Show] ...` is reached only by -LiteralPath; it is also
--- why Windows PowerShell starts elsewhere, falling back, when spawned in
--- one. Anything else is taken for a POSIX shell.
-local function cd_command(name, dir)
-    if name == 'powershell' or name == 'pwsh' then
-        return ("Set-Location -LiteralPath '%s'"):format((dir:gsub("'", "''")))
-    end
-    if name == 'cmd' then
-        return ('cd /d "%s"'):format(dir)
-    end
-    return 'cd ' .. vim.fn.shellescape(dir)
-end
-
 local function screen(buf)
     return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), '\n')
 end
@@ -698,11 +690,15 @@ end
 -- paste, while a question ignores it. Not shown, nothing more is sent: the
 -- question is the user's to answer. {done} is called with 'sent', 'unseen',
 -- or 'closed' for a terminal gone meanwhile.
+--
+-- Typed a line at a time, see as_sent(), the Enters between the lines go with
+-- the text, and only the last one waits: a shell, all that takes lines so,
+-- comes up on no question.
 local function deliver_confirmed(term_bufnr, cmd, suffix, done)
     local job = vim.b[term_bufnr].terminal_job_id
     when_quiet(term_bufnr, 1000, function()
         local before = screen(term_bufnr)
-        vim.fn.chansend(job, as_paste(cmd))
+        vim.fn.chansend(job, as_sent(term_bufnr, cmd))
         local typed = vim.uv.now()
         local function check()
             if not vim.api.nvim_buf_is_valid(term_bufnr) then return done('closed') end
@@ -731,7 +727,7 @@ local function deliver(term_bufnr, send, done)
         -- screen, and be taken for the text arriving.
         return deliver_confirmed(term_bufnr, send.cmd, send.suffix, done)
     end
-    vim.fn.chansend(job, as_paste(send.cmd) .. send.suffix)
+    vim.fn.chansend(job, as_sent(term_bufnr, send.cmd) .. send.suffix)
     -- What the send brings back, in view wherever the terminal is shown.
     follow(term_bufnr)
     done('sent')
@@ -1227,8 +1223,9 @@ local function init_term_buf(term_bufnr, win_id, prev_buf)
     map(term_bufnr, 'terminal', 'cd_root', function()
         local root = terminal_root(term_bufnr) or project_root(vim.fn.getcwd())
         if root then
-            local name = term_label(term_bufnr):lower():gsub('%.exe$', '')
-            vim.fn.chansend(vim.b[term_bufnr].terminal_job_id, cd_command(name, root) .. "\r")
+            local cmdline = vim.api.nvim_buf_get_name(term_bufnr):match('//%d+:(.*)$') or ''
+            local name = shell.program(cmdline)
+            vim.fn.chansend(vim.b[term_bufnr].terminal_job_id, shell.cd_command(name, root) .. "\r")
         end
     end)
 
@@ -1525,6 +1522,14 @@ local function entry_is_global(entry)
     return type(entry) == "table" and entry.scope == "global"
 end
 
+-- How the entry's terminal takes a prompt of many lines: as its entry says,
+-- else as the program it runs does, see shell.multiline().
+local function entry_multiline(entry)
+    local mode = type(entry) == "table" and entry.multiline
+    if mode == 'paste' or mode == 'lines' then return mode end
+    return shell.multiline(entry_command(entry))
+end
+
 -- Where the entry's prompt opens unless a call says otherwise: 'float', or
 -- else a split.
 local function entry_win_type(entry)
@@ -1572,6 +1577,8 @@ local function open_term(root, term_key, launch_info)
     vim.b[term_bufs[bucket][term_key]].foyer_terminal = true
     -- Its `commands` key, which the prompts of the user's own are listed by.
     vim.b[term_bufs[bucket][term_key]].foyer_key = term_key
+    -- How it takes a prompt of many lines, see as_sent().
+    vim.b[term_bufs[bucket][term_key]].foyer_multiline = entry_multiline(entry)
     -- Attach now so is_idle() actually tracks output from the very first
     -- command instead of reporting a busy terminal as idle.
     setup_terminal_keymaps(term_bufs[bucket][term_key])

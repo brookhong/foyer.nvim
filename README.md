@@ -70,7 +70,8 @@ until you are done with it here.
 **And also**
 
 - **Shells and debuggers** — zsh, gdb or a REPL gets the same buffer, with a
-  history and pinned commands of its own.
+  history and pinned commands of its own; cmd and PowerShell get many lines
+  typed a line at a time, which is all they take.
 - **`edit_selection()`** — rework any visual selection in a floating scratch
   buffer and write it back.
 - **Keys you can change** — the keys foyer maps in its prompts and terminals

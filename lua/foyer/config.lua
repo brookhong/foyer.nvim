@@ -166,6 +166,11 @@ local function setup(opts)
             warn(("commands.%s.root_fallback must be 'file' or 'home'"):format(tostring(key)))
             val.root_fallback = nil
         end
+        if type(val) == 'table' and val.multiline ~= nil
+            and val.multiline ~= 'paste' and val.multiline ~= 'lines' then
+            warn(("commands.%s.multiline must be 'paste' or 'lines'"):format(tostring(key)))
+            val.multiline = nil
+        end
     end
     if type(user_keys) ~= 'table' then
         warn('keys must be a table of groups, prompt and terminal')

@@ -94,6 +94,19 @@ commands ~
             z = { 'zsh', root_fallback = 'file' },     -- the file's directory
         }
 <
+    multiline `'paste'` or `'lines'`: how a prompt of many lines is sent.
+              `'paste'` sends it in one piece, see `bracketed_paste`, so an
+              agent takes it as one prompt. `'lines'` types it a line at a
+              time, each with its Enter, so the shell's own parser says
+              where a command ends, as when you type it: two lines may be
+              two commands, or one with a quote, a here-string or a brace
+              carried over to the next. Unset, it is `'lines'` for cmd and
+              PowerShell reading what is typed -- neither takes a paste:
+              cmd joins the lines into one command, PowerShell runs them
+              last first -- and `'paste'` for anything else, `powershell
+              -c pi` included. cmd has no quote that spans lines; end a
+              line with `^` and leave the next blank to carry a newline on.
+<
 root_markers ~
     Directory markers locating the project root, as |vim.fs.root()| takes
     them. Defaults to `vim.g.root_markers`, then `{ '.git' }`.
@@ -111,8 +124,9 @@ root_fallback ~
     goes to `$HOME` either way.
 
 bracketed_paste ~
-    Whether a multi-line send is wrapped in bracketed paste, see
-    |foyer-limitations|. Defaults to `true`.
+    Whether a multi-line send is wrapped in bracketed paste, for a terminal
+    that takes it as `'paste'` (see `multiline` above, and
+    |foyer-limitations|). Defaults to `true`.
 
 picker_delay ~
     Milliseconds |foyer.prompt()| waits for a terminal key before showing
@@ -520,6 +534,7 @@ colorscheme change clears them.
 
 - A send of many lines is wrapped in bracketed paste, so the program takes
   its newlines as text, not Enter. Set `bracketed_paste = false` for one that
-  shows the `[200~` escapes instead.
+  shows the `[200~` escapes instead. cmd and PowerShell take no paste, and
+  get the lines typed instead, see `multiline` in |foyer-setup|.
 
 vim:tw=78:ts=8:noet:ft=help:norl:
