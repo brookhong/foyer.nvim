@@ -618,6 +618,22 @@ local function term_label(buf)
     return cmdline and vim.fs.basename(cmdline:match('^%S+')) or 'the terminal'
 end
 
+-- The command that takes a shell named {name} to {dir}, quoted for it. cmd's
+-- cd needs /d to cross drives, and PowerShell -- Windows PowerShell above all
+-- -- reads the square brackets of a path as wildcards even quoted, so a
+-- directory named `[Show] ...` is reached only by -LiteralPath; it is also
+-- why Windows PowerShell starts elsewhere, falling back, when spawned in
+-- one. Anything else is taken for a POSIX shell.
+local function cd_command(name, dir)
+    if name == 'powershell' or name == 'pwsh' then
+        return ("Set-Location -LiteralPath '%s'"):format((dir:gsub("'", "''")))
+    end
+    if name == 'cmd' then
+        return ('cd /d "%s"'):format(dir)
+    end
+    return 'cd ' .. vim.fn.shellescape(dir)
+end
+
 local function screen(buf)
     return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), '\n')
 end
@@ -1172,7 +1188,8 @@ local function init_term_buf(term_bufnr, win_id, prev_buf)
     map(term_bufnr, 'terminal', 'cd_root', function()
         local root = terminal_root(term_bufnr) or project_root(vim.fn.getcwd())
         if root then
-            vim.fn.chansend(vim.b[term_bufnr].terminal_job_id, "cd " .. vim.fn.shellescape(root) .. "\r")
+            local name = term_label(term_bufnr):lower():gsub('%.exe$', '')
+            vim.fn.chansend(vim.b[term_bufnr].terminal_job_id, cd_command(name, root) .. "\r")
         end
     end)
 

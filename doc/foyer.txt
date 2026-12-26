@@ -439,7 +439,9 @@ In foyer's terminals, in Normal mode; nothing is mapped in Terminal mode,
 where every key is the program's:
 
     <C-t>              n   |foyer.alternate_terminal()| (`alternate`)
-    <C-r>              n   cd to the terminal's project root (`cd_root`)
+    <C-r>              n   cd to the terminal's project root (`cd_root`),
+                           in the syntax of its shell: PowerShell takes a
+                           path with brackets only as `-LiteralPath`
     <C-o>              n   Back to the prompt the terminal was shown for;
                            elsewhere, Vim's |CTRL-O| (`prompt`)
     O                  n   The prompt in a split above, the terminal kept
